@@ -1,6 +1,6 @@
 # Firmware updates: LAN OTA from a laptop, released with the firmware
 
-Status: stages 1–4 are written. The on-hardware checks in [bench.md](bench.md#ota-checks-before-g6-so-the-soak-runs-the-shipping-image) passed on the reference unit with the dev key. With the release key, `v0.1.0-rc2` was provisioned on it, and OTA updates between `v0.1.0-rc2` and `v0.1.0` passed both ways with the released `panelctl.py` ([bench.md](bench.md#ota-between-release-images)). `v0.1.1`, which keeps the panel claim until an OTA restart, was checked on it the same way ([bench.md](bench.md#v011-on-hardware)).
+On-hardware verification records live in [bench.md](bench.md) (`v0.1.0-rc2` ↔ `v0.1.0` and `v0.1.1` release-key OTA checks).
 
 ## Goal and constraints
 
@@ -90,28 +90,18 @@ Defined in `partitions.csv`:
 
 ### `POST /api/v1/firmware`
 
-- **Body:** the app image (`ff-eink.bin`). `Content-Length` must be exact and at most 3 MB.
-- **Busy rule:** it shares the panel state machine. A firmware upload gets 429 while a frame uploads or refreshes, and frames get 429 while the firmware uploads.
-- **Write:** the body streams through `esp_ota_begin/write/end` into the inactive slot. It uses the same deadline-plus-`recv_wait_timeout` pattern as frames, with a longer deadline of about 60 s.
-- **Image check fails** (`esp_ota_end` checks the header, the chip, the SHA-256 and the **signature**): `422 {"error":"image"}`, and nothing changes.
-- **Accepted:** `esp_ota_set_boot_partition`, then `202 {"version":"…"}`. The upload keeps the panel claimed and the device restarts about 0.5 s later, with `restart_cause: ota`. Until then every frame and firmware upload gets 429.
-  - Why the claim is kept: the written slot is already the boot slot. A second upload would erase and rewrite it, and its failed signature check would come too late, because the bootloader checks only the SHA-256 at boot (with the RSA scheme it cannot check signatures without hardware secure boot). The panel would then boot an unsigned image.
+The HTTP request, single-flight busy rules, and status codes are specified in [api.md](api.md#post-apiv1firmware). The body streams through `esp_ota_begin/write/end` into the inactive slot, verifying header, chip, SHA-256, and RSA-3072 signature before calling `esp_ota_set_boot_partition` and answering `202`.
+
+- **Why the panel claim stays held after `202`:** once `esp_ota_set_boot_partition` runs, the written slot is already the boot slot, and the device restarts about 0.5 s later (`restart_cause: ota`). Holding the claim (returning `429` to every frame and firmware upload until restart) prevents a second upload from erasing and rewriting that boot slot, where a failed signature check would come too late: without hardware secure boot, the bootloader checks only SHA-256 at boot and would otherwise boot an unsigned image.
 
 ### First boot after an update
 
-The new app boots in the *pending-verify* state.
+The new app boots in the *pending-verify* state (`ota_state: pending`).
 
-- It marks itself valid (`esp_ota_mark_app_valid_cancel_rollback`) after it has held an IP for 60 s with the HTTP server running. If that otadata write fails, it stays `pending` and retries.
-- Any restart before that boots the previous slot: a crash, a watchdog reset or a power loss.
-- If no IP arrives within 10 minutes of the network starting (about 11 min after boot), it calls `esp_ota_mark_app_invalid_rollback_and_reboot`. If the HTTP server fails to start, it rolls back at once. Either rollback waits for the panel to be idle.
-
-### Status additions
-
-- `fw` comes from `esp_app_get_description()->version`, which is the git tag.
-- `ota_state` is `valid` or `pending` (`unknown` only for a moment at start-up).
-- `rolled_back` is true when the last update was reverted.
-
-Maintenance mode and the bench build never start the network, so they never take updates.
+- It marks itself valid (`esp_ota_mark_app_valid_cancel_rollback`) after holding an IP for 60 s with the HTTP server running (retrying if the `otadata` write fails).
+- Any restart before that (crash, watchdog reset, power loss) boots the previous slot (`rolled_back: true`).
+- If no IP arrives within 10 minutes of the network starting (~11 min after boot), or if the HTTP server fails to start, it calls `esp_ota_mark_app_invalid_rollback_and_reboot` once the panel is idle.
+- `fw` comes from `esp_app_get_description()->version` (the git tag). Maintenance mode and the bench build never start the network, so they never take updates.
 
 ## The updater (`pusher/panelctl.py`)
 
@@ -162,21 +152,8 @@ The bench build is a lab tool. It is built locally and is not released.
 
 - **Unauthenticated calls.** `PUT /api/v1/config` (renaming) and frames stay unauthenticated on the VLAN, like the rest of v1. Firmware is protected by the signature.
 
-The one-time GitHub setup is done:
+The GitHub setup is in place:
 - the `release` environment requires a maintainer's approval and only deploys `v*` tags;
 - the release key, its secret and its backup exist, and `keys/release-key.sha256` is committed;
 - a ruleset requires a pull request for `main` and blocks force pushes and deletion;
 - a tag ruleset lets only repository admins create, move or delete `v*` tags.
-
-## Staging
-
-1. **Partition table, rollback and signing.** USB-flash the bench board with a dev-key image. Verify it by booting and by G1 still passing.
-2. **Firmware upload endpoint.** Add `POST /api/v1/firmware`, the pending-verify logic and the new status fields. Test by hand with `curl` on the PoE adapter:
-   - a good image;
-   - a corrupt image (expect 422);
-   - a power pull during the upload (the old slot must boot);
-   - a deliberately broken image (it must roll back).
-3. **Updater.** `panelctl.py update`, written.
-4. **CI.** `ci.yml` and `release.yml` are written. Then: the GitHub setup above, the first tagged release, and an end-to-end test of the stick contents.
-
-Stages 1 and 2 come before the 24 h soak (G6), so the soak runs the image that ships. Stages 3 and 4 can overlap with the soak.

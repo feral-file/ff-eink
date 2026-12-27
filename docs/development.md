@@ -97,19 +97,4 @@ Each release carries:
 - `LICENSE`, `THIRD_PARTY_NOTICES.md`, `licenses.zip` (licence texts plus `FIRMWARE_LICENSES.txt`) and the SPDX SBOM `ff-eink-<tag>.spdx`;
 - `SHA256SUMS`.
 
-[ota.md](ota.md#open) describes the one-time GitHub setup (the `release` environment, branch and tag protection), which is in place.
-
-## Code map
-
-| Path | What |
-|---|---|
-| `main/main.c` | Boot order, NVS counters, SW8 reset key and maintenance mode, flash grace window, link watchdog |
-| `main/panel.c` | Panel driver: official init sequence, GPIO chip selects, DMA bounce buffer, capped BUSY waits, silent-panel check, deep sleep, recovery |
-| `main/frame.h`, `main/patterns.c` | Frame format and pure helpers (host-tested); test patterns |
-| `main/net_usb.c` | USB host + CDC-ECM NIC with DHCP; hostname |
-| `main/api.c` | HTTP API ([api.md](api.md)) |
-| `main/identity.c`, `main/name_rules.h` | Panel name and hardware id |
-| `main/ota.c`, `main/restart.c` | Post-update validation and rollback; restarts that wait for the panel to be idle |
-| `pusher/` | Reference and operator tools ([pusher.md](pusher.md)) |
-| `main/Kconfig.projbuild`, `sdkconfig.bench` | Bench-build option (`CONFIG_FF_EINK_BENCH_PATTERNS`) |
-| `test/` | Host C tests |
+[ota.md](ota.md#open) describes the GitHub setup (the `release` environment, branch and tag protection), which is in place.

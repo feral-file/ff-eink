@@ -50,7 +50,7 @@ Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers setting up,
 | If you want to… | Start with |
 |---|---|
 | Set up ESP-IDF, build, flash a board, recover a board, run the tests | [docs/development.md](docs/development.md) |
-| Understand the code layout | [docs/development.md#code-map](docs/development.md#code-map) |
+| Build, flash, and test firmware | [docs/development.md](docs/development.md) |
 | Change the API without breaking controllers | [docs/api.md](docs/api.md); changes are additive only |
 | Touch the update or signing path | [docs/ota.md](docs/ota.md) |
 | Test on real hardware | [docs/hardware.md](docs/hardware.md), then [docs/bench.md](docs/bench.md) |
